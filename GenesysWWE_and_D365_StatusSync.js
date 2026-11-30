@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genesys WWE & Dynamics 365 Auto Status Sync
 // @namespace    http://tampermonkey.net
-// @version      2.2
+// @version      2.3
 // @description  Automatically syncs presence statuses and live ongoing calls between Genesys WWE (Phone) and Dynamics 365 Omnichannel across browser tabs
 // @match        https://*.dynamics.com/*
 // @match        http://10.62.169.187:8080/*
@@ -16,7 +16,7 @@
     // [STATUS MAP] Map statuses between Genesys WWE (Phone) and D365 Chat
     // ==========================================
     const STATUS_MAP = {
-        // Virtual key triggered while a Genesys call card shows "Connected" (or Ringing/Dialing/On Hold)
+        // D365 status set while a Genesys call card shows "Connected" (or Ringing/Dialing/On Hold)
         ongoingCallD365Status: 'In a Call/Remote',
 
         // When Genesys Phone changes to [Key] -> set D365 Chat to [Value]
@@ -67,7 +67,7 @@
         phoneMenuBtnSelector: '#wweAgentSwitchStateButton',
         d365MenuBtnSelector: '[data-id="Microsoft.Dyanmics.Service.CIFramework.Presence.NewPresenceControlButton"]',
 
-        // Call states in the Genesys WWE interaction card that count as an active ongoing call
+        // Call states inside a Genesys WWE interaction card that count as an active ongoing call
         activeCallKeywords: ['Connected', 'On Hold', 'Dialing', 'Ringing']
     };
 
@@ -108,19 +108,31 @@
     }
 
     // ------------------------------------------
-    // Detect whether Genesys WWE currently has an active ongoing call
+    // Detect whether Genesys WWE currently has an active ongoing call card
     // ------------------------------------------
     function hasOngoingGenesysCall() {
-        // Check visible leaf text nodes inside the Genesys interaction area for "Connected", "On Hold", etc.
-        const candidates = document.querySelectorAll('span, div, p');
-        for (const el of candidates) {
-            if (el.children.length > 0) continue;
-            // Ignore hidden elements
-            if (el.offsetParent === null) continue;
+        // Only look inside interaction panels that contain "Call Duration" so we never
+        // match the agent's server/channel "Connected" status in the header/footer.
+        const allLeafs = document.querySelectorAll('span, div, p');
+        let callCardContainer = null;
 
-            const text = el.textContent.trim();
-            if (CONFIG.activeCallKeywords.includes(text)) {
-                return true;
+        for (const el of allLeafs) {
+            if (el.children.length === 0 && el.offsetParent !== null && el.textContent.trim() === 'Call Duration') {
+                // Walk up a few levels to grab the enclosing call card
+                callCardContainer = el.closest('[class*="interaction"], [class*="call"], [class*="party"]') || el.parentElement?.parentElement?.parentElement;
+                break;
+            }
+        }
+
+        if (!callCardContainer) return false;
+
+        const cardLeafs = callCardContainer.querySelectorAll('span, div, p');
+        for (const el of cardLeafs) {
+            if (el.children.length === 0 && el.offsetParent !== null) {
+                const text = el.textContent.trim();
+                if (CONFIG.activeCallKeywords.includes(text)) {
+                    return true;
+                }
             }
         }
         return false;
@@ -171,13 +183,14 @@
 
         const currentStatus = readStatusFromElement(statusEl, isD365Tab);
 
-        // 1. Phone tab: check if a call just started or ended
+        // 1. Phone tab: check if an active call card just connected or ended
         if (isPhoneTab) {
             const onCallNow = hasOngoingGenesysCall();
 
             if (onCallNow && !wasOnCall) {
                 wasOnCall = true;
                 lastKnownStatus = currentStatus;
+                console.log('[StatusSync] Ongoing call started -> setting D365 to:', STATUS_MAP.ongoingCallD365Status);
                 GM_setValue('call_center_sync_state', {
                     source: 'PHONE_CALL',
                     status: 'ON_CALL',
@@ -188,9 +201,8 @@
 
             if (!onCallNow && wasOnCall) {
                 wasOnCall = false;
-                // Call ended: sync D365 back to whatever status Genesys is currently in
-                // (e.g., "After Call Work" -> "Do not disturb", or "Ready" -> "Available")
                 lastKnownStatus = currentStatus;
+                console.log('[StatusSync] Ongoing call ended -> restoring D365 from phone status:', currentStatus);
                 if (Object.prototype.hasOwnProperty.call(STATUS_MAP.phoneToD365, currentStatus)) {
                     GM_setValue('call_center_sync_state', {
                         source: 'PHONE',
@@ -201,7 +213,6 @@
                 return;
             }
 
-            // While actively on a call, don't let background presence changes override "In a Call/Remote"
             if (onCallNow) {
                 lastKnownStatus = currentStatus;
                 return;
@@ -227,13 +238,3 @@
         }
     }
 
-    // ------------------------------------------
-    // Listen for status updates from the other tab and update local UI
-    // ------------------------------------------
-    GM_addValueChangeListener('call_center_sync_state', (name, oldVal, newVal, remote) => {
-        if (!remote || !newVal) return;
-
-        if (isD365Tab) {
-            if (newVal.source === 'PHONE_CALL' && newVal.status === 'ON_CALL') {
-                changeLocalStatus(CONFIG.d365MenuBtnSelector, STATUS_MAP.ongoingCallD365Status, true);
-            } else if (newVal.source === 'PHONE') {
