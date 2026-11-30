@@ -1,11 +1,10 @@
 // ==UserScript==
 // @name         Genesys WWE & Dynamics 365 Auto Status Sync
 // @namespace    http://tampermonkey.net
-// @version      2.0
+// @version      2.1
 // @description  Automatically syncs mapped presence statuses between Genesys WWE (Phone) and Dynamics 365 Omnichannel across browser tabs
-// @match        https://*://*
-// @match        http://10.62.169*
-// @match        https://10.62.169*
+// @match        https://*.dynamics.com/*
+// @match        http://10.62.169.187:8080/*
 // @grant        GM_setValue
 // @grant        GM_addValueChangeListener
 // ==/UserScript==
@@ -70,6 +69,7 @@
     const isD365Tab = window.location.href.includes(CONFIG.d365UrlKeyword);
 
     let isSyncingFromRemote = false;
+    let lastKnownStatus = '';
 
     // ------------------------------------------
     // Helper to extract status text or aria-label/title
@@ -78,7 +78,6 @@
         if (!el) return '';
 
         if (isD365) {
-            // Check aria-label first (D365 updates aria-label dynamically), then title, then text
             const raw = (
                 el.getAttribute('aria-label') ||
                 el.getAttribute('title') ||
@@ -88,7 +87,6 @@
 
             if (!raw) return '';
 
-            // Match exact key first, then check if raw contains a known D365 status (e.g., "Presence: Available")
             const d365Keys = Object.keys(STATUS_MAP.d365ToPhone);
             const exact = d365Keys.find(k => k.toLowerCase() === raw.toLowerCase());
             if (exact) return exact;
@@ -107,12 +105,10 @@
     // ------------------------------------------
     function changeLocalStatus(menuBtnSelector, targetStatusText, isD365) {
         const menuBtn = document.querySelector(menuBtnSelector);
-        if (!menuBtn || !targetStatusText) {
-            console.log('[StatusSync] Menu button not found:', menuBtnSelector);
-            return;
-        }
+        if (!menuBtn || !targetStatusText) return;
 
-        console.log(`[StatusSync] Switching local status to "${targetStatusText}"`);
+        // Pre-record the expected status so slow server UI updates never bounce back
+        lastKnownStatus = targetStatusText === 'Log Off' ? 'Logged Off' : targetStatusText;
         isSyncingFromRemote = true;
         menuBtn.click();
 
@@ -122,36 +118,28 @@
                 const d365Btn = document.querySelector(`button[data-id="${d365DataId}"]`);
                 if (d365Btn) {
                     d365Btn.click();
-                } else {
-                    console.log('[StatusSync] D365 option not found:', d365DataId);
                 }
             } else {
                 const wweItems = document.querySelectorAll('#wweAgentStateListMenu a.stateChoice');
-                let clicked = false;
                 for (const el of wweItems) {
                     if (el.classList.contains('disabled')) continue;
                     const labelEl = el.querySelector('.presence-text');
                     const itemText = readStatusFromElement(labelEl) || readStatusFromElement(el);
                     if (itemText === targetStatusText) {
                         el.click();
-                        clicked = true;
                         break;
                     }
                 }
-                if (!clicked) {
-                    console.log('[StatusSync] Genesys option not found or disabled:', targetStatusText);
-                }
             }
 
-            setTimeout(() => { isSyncingFromRemote = false; }, 1000);
+            // Hold the sync lock for 3 seconds to absorb any delayed server confirmation
+            setTimeout(() => { isSyncingFromRemote = false; }, 3000);
         }, 400);
     }
 
     // ------------------------------------------
     // Monitor local tab status changes and notify other tabs
     // ------------------------------------------
-    let lastKnownStatus = '';
-
     function watchLocalStatus() {
         const selector = isPhoneTab ? CONFIG.phoneStatusSelector : CONFIG.d365StatusSelector;
         const statusEl = document.querySelector(selector);
@@ -159,7 +147,6 @@
 
         const currentStatus = readStatusFromElement(statusEl, isD365Tab);
         if (currentStatus && currentStatus !== lastKnownStatus) {
-            console.log(`[StatusSync] (${isPhoneTab ? 'PHONE' : 'D365'}) Detected status change: "${lastKnownStatus}" -> "${currentStatus}"`);
             lastKnownStatus = currentStatus;
 
             if (!isSyncingFromRemote) {
@@ -167,14 +154,11 @@
                 const activeMap = isPhoneTab ? STATUS_MAP.phoneToD365 : STATUS_MAP.d365ToPhone;
 
                 if (Object.prototype.hasOwnProperty.call(activeMap, currentStatus)) {
-                    console.log(`[StatusSync] Broadcasting ${source} status: "${currentStatus}"`);
                     GM_setValue('call_center_sync_state', {
                         source: source,
                         status: currentStatus,
                         timestamp: Date.now()
                     });
-                } else {
-                    console.log(`[StatusSync] "${currentStatus}" is not mapped in ${source}, skipping broadcast.`);
                 }
             }
         }
@@ -185,7 +169,6 @@
     // ------------------------------------------
     GM_addValueChangeListener('call_center_sync_state', (name, oldVal, newVal, remote) => {
         if (!remote || !newVal) return;
-        console.log('[StatusSync] Received remote update:', newVal);
 
         if (isD365Tab && newVal.source === 'PHONE') {
             const targetD365Status = STATUS_MAP.phoneToD365[newVal.status];
