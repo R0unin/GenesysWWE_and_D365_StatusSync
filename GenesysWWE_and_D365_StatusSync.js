@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Genesys WWE & Dynamics 365 Auto Status Sync
 // @namespace    http://tampermonkey.net
-// @version      2.1
-// @description  Automatically syncs mapped presence statuses between Genesys WWE (Phone) and Dynamics 365 Omnichannel across browser tabs
+// @version      2.2
+// @description  Automatically syncs presence statuses and live ongoing calls between Genesys WWE (Phone) and Dynamics 365 Omnichannel across browser tabs
 // @match        https://*.dynamics.com/*
 // @match        http://10.62.169.187:8080/*
 // @grant        GM_setValue
@@ -16,6 +16,9 @@
     // [STATUS MAP] Map statuses between Genesys WWE (Phone) and D365 Chat
     // ==========================================
     const STATUS_MAP = {
+        // Virtual key triggered while a Genesys call card shows "Connected" (or Ringing/Dialing/On Hold)
+        ongoingCallD365Status: 'In a Call/Remote',
+
         // When Genesys Phone changes to [Key] -> set D365 Chat to [Value]
         phoneToD365: {
             'Ready':                      'Available',
@@ -62,7 +65,10 @@
         d365StatusSelector: '[data-id="Microsoft.Dyanmics.Service.CIFramework.Presence.NewPresenceControlButton"]',
 
         phoneMenuBtnSelector: '#wweAgentSwitchStateButton',
-        d365MenuBtnSelector: '[data-id="Microsoft.Dyanmics.Service.CIFramework.Presence.NewPresenceControlButton"]'
+        d365MenuBtnSelector: '[data-id="Microsoft.Dyanmics.Service.CIFramework.Presence.NewPresenceControlButton"]',
+
+        // Call states in the Genesys WWE interaction card that count as an active ongoing call
+        activeCallKeywords: ['Connected', 'On Hold', 'Dialing', 'Ringing']
     };
 
     const isPhoneTab = window.location.href.includes(CONFIG.phoneUrlKeyword);
@@ -70,6 +76,7 @@
 
     let isSyncingFromRemote = false;
     let lastKnownStatus = '';
+    let wasOnCall = false;
 
     // ------------------------------------------
     // Helper to extract status text or aria-label/title
@@ -101,13 +108,31 @@
     }
 
     // ------------------------------------------
+    // Detect whether Genesys WWE currently has an active ongoing call
+    // ------------------------------------------
+    function hasOngoingGenesysCall() {
+        // Check visible leaf text nodes inside the Genesys interaction area for "Connected", "On Hold", etc.
+        const candidates = document.querySelectorAll('span, div, p');
+        for (const el of candidates) {
+            if (el.children.length > 0) continue;
+            // Ignore hidden elements
+            if (el.offsetParent === null) continue;
+
+            const text = el.textContent.trim();
+            if (CONFIG.activeCallKeywords.includes(text)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ------------------------------------------
     // Common function to change status on the current screen
     // ------------------------------------------
     function changeLocalStatus(menuBtnSelector, targetStatusText, isD365) {
         const menuBtn = document.querySelector(menuBtnSelector);
         if (!menuBtn || !targetStatusText) return;
 
-        // Pre-record the expected status so slow server UI updates never bounce back
         lastKnownStatus = targetStatusText === 'Log Off' ? 'Logged Off' : targetStatusText;
         isSyncingFromRemote = true;
         menuBtn.click();
@@ -132,13 +157,12 @@
                 }
             }
 
-            // Hold the sync lock for 3 seconds to absorb any delayed server confirmation
             setTimeout(() => { isSyncingFromRemote = false; }, 3000);
         }, 400);
     }
 
     // ------------------------------------------
-    // Monitor local tab status changes and notify other tabs
+    // Monitor local tab status & ongoing call changes
     // ------------------------------------------
     function watchLocalStatus() {
         const selector = isPhoneTab ? CONFIG.phoneStatusSelector : CONFIG.d365StatusSelector;
@@ -146,6 +170,45 @@
         if (!statusEl) return;
 
         const currentStatus = readStatusFromElement(statusEl, isD365Tab);
+
+        // 1. Phone tab: check if a call just started or ended
+        if (isPhoneTab) {
+            const onCallNow = hasOngoingGenesysCall();
+
+            if (onCallNow && !wasOnCall) {
+                wasOnCall = true;
+                lastKnownStatus = currentStatus;
+                GM_setValue('call_center_sync_state', {
+                    source: 'PHONE_CALL',
+                    status: 'ON_CALL',
+                    timestamp: Date.now()
+                });
+                return;
+            }
+
+            if (!onCallNow && wasOnCall) {
+                wasOnCall = false;
+                // Call ended: sync D365 back to whatever status Genesys is currently in
+                // (e.g., "After Call Work" -> "Do not disturb", or "Ready" -> "Available")
+                lastKnownStatus = currentStatus;
+                if (Object.prototype.hasOwnProperty.call(STATUS_MAP.phoneToD365, currentStatus)) {
+                    GM_setValue('call_center_sync_state', {
+                        source: 'PHONE',
+                        status: currentStatus,
+                        timestamp: Date.now()
+                    });
+                }
+                return;
+            }
+
+            // While actively on a call, don't let background presence changes override "In a Call/Remote"
+            if (onCallNow) {
+                lastKnownStatus = currentStatus;
+                return;
+            }
+        }
+
+        // 2. Normal presence status change check
         if (currentStatus && currentStatus !== lastKnownStatus) {
             lastKnownStatus = currentStatus;
 
@@ -170,20 +233,7 @@
     GM_addValueChangeListener('call_center_sync_state', (name, oldVal, newVal, remote) => {
         if (!remote || !newVal) return;
 
-        if (isD365Tab && newVal.source === 'PHONE') {
-            const targetD365Status = STATUS_MAP.phoneToD365[newVal.status];
-            if (targetD365Status) {
-                changeLocalStatus(CONFIG.d365MenuBtnSelector, targetD365Status, true);
-            }
-        }
-
-        if (isPhoneTab && newVal.source === 'D365') {
-            const targetPhoneStatus = STATUS_MAP.d365ToPhone[newVal.status];
-            if (targetPhoneStatus) {
-                changeLocalStatus(CONFIG.phoneMenuBtnSelector, targetPhoneStatus, false);
-            }
-        }
-    });
-
-    setInterval(watchLocalStatus, 1000);
-})();
+        if (isD365Tab) {
+            if (newVal.source === 'PHONE_CALL' && newVal.status === 'ON_CALL') {
+                changeLocalStatus(CONFIG.d365MenuBtnSelector, STATUS_MAP.ongoingCallD365Status, true);
+            } else if (newVal.source === 'PHONE') {
