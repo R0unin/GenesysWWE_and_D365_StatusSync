@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genesys WWE & Dynamics 365 Auto Status Sync
 // @namespace    http://tampermonkey.net
-// @version      2.3
+// @version      2.4
 // @description  Automatically syncs presence statuses and live ongoing calls between Genesys WWE (Phone) and Dynamics 365 Omnichannel across browser tabs
 // @match        https://*://*
 // @match        https://*.dynamics.com/*
@@ -56,7 +56,7 @@
         d365StatusSelector: '[data-id="Microsoft.Dyanmics.Service.CIFramework.Presence.NewPresenceControlButton"]',
         phoneMenuBtnSelector: '#wweAgentSwitchStateButton',
         d365MenuBtnSelector: '[data-id="Microsoft.Dyanmics.Service.CIFramework.Presence.NewPresenceControlButton"]',
-        activeCallKeywords: ['Connected', 'On Hold', 'Dialing', 'Ringing']
+        activeCallStates: ['connected', 'established', 'on hold', 'held', 'dialing', 'ringing']
     };
 
     const isPhoneTab = window.location.href.includes(CONFIG.phoneUrlKeyword);
@@ -83,23 +83,11 @@
     }
 
     function hasOngoingGenesysCall() {
-        const allLeafs = document.querySelectorAll('span, div, p');
-        let callCardContainer = null;
-
-        for (const el of allLeafs) {
-            if (el.children.length === 0 && el.offsetParent !== null && el.textContent.trim() === 'Call Duration') {
-                callCardContainer = el.closest('[class*="interaction"], [class*="call"], [class*="party"]') || el.parentElement?.parentElement?.parentElement;
-                break;
-            }
-        }
-        if (!callCardContainer) return false;
-
-        const cardLeafs = callCardContainer.querySelectorAll('span, div, p');
-        for (const el of cardLeafs) {
-            if (el.children.length === 0 && el.offsetParent !== null) {
-                if (CONFIG.activeCallKeywords.includes(el.textContent.trim())) {
-                    return true;
-                }
+        const voiceIcons = document.querySelectorAll('.wwe-interaction-bar-label .wwe-media.wwe-sprite-voice');
+        for (const icon of voiceIcons) {
+            const label = (icon.getAttribute('title') || icon.getAttribute('aria-label') || '').toLowerCase();
+            if (CONFIG.activeCallStates.some(state => label.includes(`state: ${state}`))) {
+                return true;
             }
         }
         return false;
