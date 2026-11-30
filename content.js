@@ -1,21 +1,11 @@
-// ==UserScript==
-// @name         Genesys WWE & Dynamics 365 Auto Status Sync
-// @namespace    http://tampermonkey.net
-// @version      2.4
-// @description  Automatically syncs presence statuses and live ongoing calls between Genesys WWE (Phone) and Dynamics 365 Omnichannel across browser tabs
-// @match        https://*://*
-// @match        https://*.dynamics.com/*
-// @match        http://10.62.169.187:8080/*
-// @grant        GM_setValue
-// @grant        GM_addValueChangeListener
-// ==/UserScript==
-
 (function() {
     'use strict';
 
-    const STATUS_MAP = {
+    const DEFAULT_SETTINGS = {
+        enabled: true,
+        phoneUrlKeyword: '10.62.169.187:8080',
+        d365UrlKeyword: 'dynamics.com',
         ongoingCallD365Status: 'In a Call/Remote',
-
         phoneToD365: {
             'Ready':                      'Available',
             'After Call Work':            'Do not disturb',
@@ -36,7 +26,6 @@
             'Logged Off':                 'Offline',
             'Log Off':                    'Offline'
         },
-
         d365ToPhone: {
             'Available':        'Ready',
             'Busy':             'Not Ready - Chat',
@@ -49,9 +38,7 @@
         }
     };
 
-    const CONFIG = {
-        phoneUrlKeyword: '10.62.169.187:8080',
-        d365UrlKeyword: 'dynamics.com',
+    const DOM_CONFIG = {
         phoneStatusSelector: '#wweAgentSwitchStateTooltip .state-name',
         d365StatusSelector: '[data-id="Microsoft.Dyanmics.Service.CIFramework.Presence.NewPresenceControlButton"]',
         phoneMenuBtnSelector: '#wweAgentSwitchStateButton',
@@ -59,19 +46,34 @@
         activeCallStates: ['connected', 'established', 'on hold', 'held', 'dialing', 'ringing']
     };
 
-    const isPhoneTab = window.location.href.includes(CONFIG.phoneUrlKeyword);
-    const isD365Tab = window.location.href.includes(CONFIG.d365UrlKeyword);
-
+    let settings = structuredClone(DEFAULT_SETTINGS);
     let isSyncingFromRemote = false;
     let lastKnownStatus = '';
     let wasOnCall = false;
+    let lastBroadcastTimestamp = 0;
+
+    function getTabRole() {
+        const href = window.location.href.toLowerCase();
+        const phoneKw = (settings.phoneUrlKeyword || '').trim().toLowerCase();
+        const d365Kw = (settings.d365UrlKeyword || '').trim().toLowerCase();
+        return {
+            isPhoneTab: Boolean(phoneKw && href.includes(phoneKw)),
+            isD365Tab: Boolean(d365Kw && href.includes(d365Kw))
+        };
+    }
+
+    function broadcastState(payload) {
+        const data = { ...payload, timestamp: Date.now() };
+        lastBroadcastTimestamp = data.timestamp;
+        chrome.storage.local.set({ call_center_sync_state: data });
+    }
 
     function readStatusFromElement(el, isD365 = false) {
         if (!el) return '';
         if (isD365) {
             const raw = (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').trim();
             if (!raw) return '';
-            const d365Keys = Object.keys(STATUS_MAP.d365ToPhone);
+            const d365Keys = Object.keys(settings.d365ToPhone || {});
             const exact = d365Keys.find(k => k.toLowerCase() === raw.toLowerCase());
             if (exact) return exact;
             const partial = d365Keys.find(k => raw.toLowerCase().includes(k.toLowerCase()));
@@ -86,7 +88,7 @@
         const voiceIcons = document.querySelectorAll('.wwe-interaction-bar-label .wwe-media.wwe-sprite-voice');
         for (const icon of voiceIcons) {
             const label = (icon.getAttribute('title') || icon.getAttribute('aria-label') || '').toLowerCase();
-            if (CONFIG.activeCallStates.some(state => label.includes(`state: ${state}`))) {
+            if (DOM_CONFIG.activeCallStates.some(state => label.includes(`state: ${state}`))) {
                 return true;
             }
         }
@@ -122,7 +124,12 @@
     }
 
     function watchLocalStatus() {
-        const selector = isPhoneTab ? CONFIG.phoneStatusSelector : CONFIG.d365StatusSelector;
+        if (!settings.enabled) return;
+
+        const { isPhoneTab, isD365Tab } = getTabRole();
+        if (!isPhoneTab && !isD365Tab) return;
+
+        const selector = isPhoneTab ? DOM_CONFIG.phoneStatusSelector : DOM_CONFIG.d365StatusSelector;
         const statusEl = document.querySelector(selector);
         if (!statusEl) return;
 
@@ -134,17 +141,15 @@
             if (onCallNow && !wasOnCall) {
                 wasOnCall = true;
                 lastKnownStatus = currentStatus;
-                console.log('[StatusSync] Ongoing call started -> setting D365 to:', STATUS_MAP.ongoingCallD365Status);
-                GM_setValue('call_center_sync_state', { source: 'PHONE_CALL', status: 'ON_CALL', timestamp: Date.now() });
+                broadcastState({ source: 'PHONE_CALL', status: 'ON_CALL' });
                 return;
             }
 
             if (!onCallNow && wasOnCall) {
                 wasOnCall = false;
                 lastKnownStatus = currentStatus;
-                console.log('[StatusSync] Ongoing call ended -> restoring D365 from phone status:', currentStatus);
-                if (Object.prototype.hasOwnProperty.call(STATUS_MAP.phoneToD365, currentStatus)) {
-                    GM_setValue('call_center_sync_state', { source: 'PHONE', status: currentStatus, timestamp: Date.now() });
+                if (Object.prototype.hasOwnProperty.call(settings.phoneToD365, currentStatus)) {
+                    broadcastState({ source: 'PHONE', status: currentStatus });
                 }
                 return;
             }
@@ -159,31 +164,49 @@
             lastKnownStatus = currentStatus;
             if (!isSyncingFromRemote) {
                 const source = isPhoneTab ? 'PHONE' : 'D365';
-                const activeMap = isPhoneTab ? STATUS_MAP.phoneToD365 : STATUS_MAP.d365ToPhone;
+                const activeMap = isPhoneTab ? settings.phoneToD365 : settings.d365ToPhone;
                 if (Object.prototype.hasOwnProperty.call(activeMap, currentStatus)) {
-                    GM_setValue('call_center_sync_state', { source: source, status: currentStatus, timestamp: Date.now() });
+                    broadcastState({ source: source, status: currentStatus });
                 }
             }
         }
     }
 
-    GM_addValueChangeListener('call_center_sync_state', (name, oldVal, newVal, remote) => {
-        if (!remote || !newVal) return;
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName !== 'local') return;
+
+        if (changes.sync_settings && changes.sync_settings.newValue) {
+            settings = { ...structuredClone(DEFAULT_SETTINGS), ...changes.sync_settings.newValue };
+        }
+
+        if (!settings.enabled || !changes.call_center_sync_state) return;
+
+        const newVal = changes.call_center_sync_state.newValue;
+        if (!newVal || newVal.timestamp === lastBroadcastTimestamp) return;
+
+        const { isPhoneTab, isD365Tab } = getTabRole();
 
         if (isD365Tab) {
             if (newVal.source === 'PHONE_CALL' && newVal.status === 'ON_CALL') {
-                changeLocalStatus(CONFIG.d365MenuBtnSelector, STATUS_MAP.ongoingCallD365Status, true);
+                changeLocalStatus(DOM_CONFIG.d365MenuBtnSelector, settings.ongoingCallD365Status, true);
             } else if (newVal.source === 'PHONE') {
-                const targetD365Status = STATUS_MAP.phoneToD365[newVal.status];
-                if (targetD365Status) changeLocalStatus(CONFIG.d365MenuBtnSelector, targetD365Status, true);
+                const targetD365Status = settings.phoneToD365[newVal.status];
+                if (targetD365Status) changeLocalStatus(DOM_CONFIG.d365MenuBtnSelector, targetD365Status, true);
             }
         }
 
         if (isPhoneTab && newVal.source === 'D365') {
-            const targetPhoneStatus = STATUS_MAP.d365ToPhone[newVal.status];
-            if (targetPhoneStatus) changeLocalStatus(CONFIG.phoneMenuBtnSelector, targetPhoneStatus, false);
+            const targetPhoneStatus = settings.d365ToPhone[newVal.status];
+            if (targetPhoneStatus) changeLocalStatus(DOM_CONFIG.phoneMenuBtnSelector, targetPhoneStatus, false);
         }
     });
 
-    setInterval(watchLocalStatus, 1000);
+    chrome.storage.local.get(['sync_settings'], (res) => {
+        if (res.sync_settings) {
+            settings = { ...structuredClone(DEFAULT_SETTINGS), ...res.sync_settings };
+        } else {
+            chrome.storage.local.set({ sync_settings: settings });
+        }
+        setInterval(watchLocalStatus, 1000);
+    });
 })();
