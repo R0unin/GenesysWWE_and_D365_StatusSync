@@ -1,11 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Genesys WWE & Dynamics 365 Auto Status Sync",
-  "version": "3.0",
+  "version": "3.1",
   "description": "Automatically syncs presence statuses and live calls between Genesys WWE and Dynamics 365 with configurable mappings.",
   "permissions": [
     "storage"
   ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "icons": {
     "16": "icon16.png",
     "48": "icon48.png",

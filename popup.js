@@ -5,39 +5,44 @@ const DEFAULT_SETTINGS = {
     ongoingCallD365Status: 'In a Call/Remote',
     phoneToD365: {
         'Ready':                      'Available',
+        'Not Ready':                  'Break',
+        'Not Ready - Admin':          'Admin',
+        'Not Ready - Break':          'Break',
+        'Not Ready - Coaching':       'Meeting',
+        'Not Ready - Chat':           'Busy',
+        'Not Ready - C-SAT':          'Break',
+        'Not Ready - Email':          'Admin',
+        'Not Ready - Lunch':          'Break',
+        'Not Ready - Meeting':        'Meeting',
+        'Not Ready - Outbound':       'In a Call/Remote',
+        'Not Ready - Rest Room':      'Break',
+        'Not Ready - System Problem': 'Break',
+        'Not Ready - Training':       'Meeting',
+        'Not Ready - NBHAdmin':       'Break',
         'After Call Work':            'Do not disturb',
         'Do Not Disturb':             'Do not disturb',
-        'Not Ready - Admin':          'Admin',
-        'Not Ready - Email':          'Admin',
-        'Not Ready':                  'Break',
-        'Not Ready - Break':          'Break',
-        'Not Ready - Lunch':          'Break',
-        'Not Ready - Rest Room':      'Break',
-        'Not Ready - C-SAT':          'Break',
-        'Not Ready - System Problem': 'Break',
-        'Not Ready - NBHAdmin':       'Break',
-        'Not Ready - Meeting':        'Meeting',
-        'Not Ready - Coaching':       'Meeting',
-        'Not Ready - Training':       'Meeting',
-        'Not Ready - Outbound':       'In a Call/Remote',
         'Logged Off':                 'Offline',
         'Log Off':                    'Offline'
     },
     d365ToPhone: {
         'Available':        'Ready',
-        'Busy':             'Not Ready - Chat',
-        'In a Call/Remote': 'Not Ready - Chat',
         'Break':            'Not Ready - Break',
+        'Busy':             'Not Ready - Chat',
+        'Do not disturb':   'Do Not Disturb',
         'Meeting':          'Not Ready - Meeting',
         'Admin':            'Not Ready - Admin',
-        'Do not disturb':   'Do Not Disturb',
+        'In a Call/Remote': 'Not Ready - Outbound',
         'Offline':          'Log Off'
     }
 };
 
-function updateBadge(enabled) {
-    chrome.action.setBadgeText({ text: enabled ? 'ON' : 'OFF' });
-    chrome.action.setBadgeBackgroundColor({ color: enabled ? '#1a7f37' : '#6e7781' });
+function updateToolbarIcon(enabled) {
+    chrome.action.setBadgeText({ text: '' });
+    chrome.action.setIcon({
+        path: enabled
+            ? { 16: 'icon16.png', 48: 'icon48.png', 128: 'icon128.png' }
+            : { 16: 'icon16_off.png', 48: 'icon48_off.png', 128: 'icon128_off.png' }
+    });
 }
 
 function createMapRow(container, key = '', value = '', keyPlaceholder = 'From', valPlaceholder = 'To') {
@@ -76,7 +81,7 @@ function renderSettings(settings) {
     const toggleLabel = document.getElementById('toggleLabel');
     enabledToggle.checked = Boolean(settings.enabled);
     toggleLabel.textContent = settings.enabled ? 'ON' : 'OFF';
-    updateBadge(settings.enabled);
+    updateToolbarIcon(Boolean(settings.enabled));
 
     document.getElementById('phoneUrl').value = settings.phoneUrlKeyword || '';
     document.getElementById('d365Url').value = settings.d365UrlKeyword || '';
@@ -135,7 +140,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('enabledToggle').addEventListener('change', (e) => {
         const enabled = e.target.checked;
         document.getElementById('toggleLabel').textContent = enabled ? 'ON' : 'OFF';
-        updateBadge(enabled);
+        updateToolbarIcon(enabled);
         const updated = collectCurrentForm();
         chrome.storage.local.set({ sync_settings: updated }, () => showToast(enabled ? 'Sync Enabled' : 'Sync Paused'));
     });
