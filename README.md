@@ -67,33 +67,34 @@ Click the extension icon in the toolbar to view or customize your settings. Chan
 | Genesys WWE (Phone) | Dynamics 365 (Chat) |
 | :--- | :--- |
 | `Ready` | `Available` |
+| `Not Ready` | `Break` |
+| `Not Ready - Admin` | `Admin` |
+| `Not Ready - Break` | `Break` |
+| `Not Ready - Coaching` | `Meeting` |
+| `Not Ready - Chat` | `Busy` |
+| `Not Ready - C-SAT` | `Break` |
+| `Not Ready - Email` | `Admin` |
+| `Not Ready - Lunch` | `Break` |
+| `Not Ready - Meeting` | `Meeting` |
+| `Not Ready - Outbound` | `In a Call/Remote` |
+| `Not Ready - Rest Room` | `Break` |
+| `Not Ready - System Problem` | `Break` |
+| `Not Ready - Training` | `Meeting` |
+| `Not Ready - NBHAdmin` | `Break` |
 | `After Call Work` | `Do not disturb` |
 | `Do Not Disturb` | `Do not disturb` |
-| `Not Ready - Admin` | `Admin` |
-| `Not Ready - Email` | `Admin` |
-| `Not Ready` | `Break` |
-| `Not Ready - Break` | `Break` |
-| `Not Ready - Lunch` | `Break` |
-| `Not Ready - Rest Room` | `Break` |
-| `Not Ready - C-SAT` | `Break` |
-| `Not Ready - System Problem` | `Break` |
-| `Not Ready - NBHAdmin` | `Break` |
-| `Not Ready - Meeting` | `Meeting` |
-| `Not Ready - Coaching` | `Meeting` |
-| `Not Ready - Training` | `Meeting` |
-| `Not Ready - Outbound` | `In a Call/Remote` |
 | `Logged Off` / `Log Off` | `Offline` |
 
 ### Default `Chat → Phone` (`d365ToPhone`)
 | Dynamics 365 (Chat) | Genesys WWE (Phone) |
 | :--- | :--- |
 | `Available` | `Ready` |
-| `Busy` | `Not Ready - Chat` |
-| `In a Call/Remote` | `Not Ready - Chat` |
 | `Break` | `Not Ready - Break` |
+| `Busy` | `Not Ready - Chat` |
+| `Do not disturb` | `Do Not Disturb` |
 | `Meeting` | `Not Ready - Meeting` |
 | `Admin` | `Not Ready - Admin` |
-| `Do not disturb` | `Do Not Disturb` |
+| `In a Call/Remote` | `Not Ready - Outbound` |
 | `Offline` | `Log Off` |
 
 ---
