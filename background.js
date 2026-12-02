@@ -24,3 +24,34 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
         applyIconState(enabled);
     }
 });
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!message || message.type !== 'LOG_PHONE_STATE') return;
+
+    chrome.storage.local.get(['sync_settings'], async (res) => {
+        const settings = res.sync_settings || {};
+        if (!settings.logEnabled) {
+            sendResponse({ ok: false, skipped: true });
+            return;
+        }
+
+        const logUrl = (settings.logUrl || 'http://127.0.0.1:8765').trim();
+        if (!logUrl) {
+            sendResponse({ ok: false, error: 'Empty log URL' });
+            return;
+        }
+
+        try {
+            const response = await fetch(logUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(message.payload)
+            });
+            sendResponse({ ok: response.ok, status: response.status });
+        } catch (err) {
+            sendResponse({ ok: false, error: String(err) });
+        }
+    });
+
+    return true;
+});

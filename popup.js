@@ -3,6 +3,8 @@ const DEFAULT_SETTINGS = {
     phoneUrlKeyword: '10.62.169.187:8080',
     d365UrlKeyword: 'dynamics.com',
     ongoingCallD365Status: 'In a Call/Remote',
+    logEnabled: false,
+    logUrl: 'http://127.0.0.1:8765',
     phoneToD365: {
         'Ready':                      'Available',
         'Not Ready':                  'Break',
@@ -87,6 +89,12 @@ function renderSettings(settings) {
     document.getElementById('d365Url').value = settings.d365UrlKeyword || '';
     document.getElementById('onCallStatus').value = settings.ongoingCallD365Status || '';
 
+    const logEnabledToggle = document.getElementById('logEnabledToggle');
+    const logToggleLabel = document.getElementById('logToggleLabel');
+    logEnabledToggle.checked = Boolean(settings.logEnabled);
+    logToggleLabel.textContent = settings.logEnabled ? 'ON' : 'OFF';
+    document.getElementById('logUrl').value = settings.logUrl || 'http://127.0.0.1:8765';
+
     const p2dList = document.getElementById('phoneToD365List');
     p2dList.innerHTML = '';
     Object.entries(settings.phoneToD365 || {}).forEach(([k, v]) => {
@@ -117,6 +125,8 @@ function collectCurrentForm() {
         phoneUrlKeyword: document.getElementById('phoneUrl').value.trim(),
         d365UrlKeyword: document.getElementById('d365Url').value.trim(),
         ongoingCallD365Status: document.getElementById('onCallStatus').value.trim(),
+        logEnabled: document.getElementById('logEnabledToggle').checked,
+        logUrl: document.getElementById('logUrl').value.trim(),
         phoneToD365: readMapFromContainer('phoneToD365List'),
         d365ToPhone: readMapFromContainer('d365ToPhoneList')
     };
@@ -143,6 +153,13 @@ document.addEventListener('DOMContentLoaded', () => {
         updateToolbarIcon(enabled);
         const updated = collectCurrentForm();
         chrome.storage.local.set({ sync_settings: updated }, () => showToast(enabled ? 'Sync Enabled' : 'Sync Paused'));
+    });
+
+    document.getElementById('logEnabledToggle').addEventListener('change', (e) => {
+        const logEnabled = e.target.checked;
+        document.getElementById('logToggleLabel').textContent = logEnabled ? 'ON' : 'OFF';
+        const updated = collectCurrentForm();
+        chrome.storage.local.set({ sync_settings: updated }, () => showToast(logEnabled ? 'State Log Enabled' : 'State Log Disabled'));
     });
 
     document.getElementById('addPhoneToD365').addEventListener('click', () => {

@@ -6,6 +6,8 @@
         phoneUrlKeyword: '10.62.169.187:8080',
         d365UrlKeyword: 'dynamics.com',
         ongoingCallD365Status: 'In a Call/Remote',
+        logEnabled: false,
+        logUrl: 'http://127.0.0.1:8765',
         phoneToD365: {
             'Ready':                      'Available',
             'Not Ready':                  'Break',
@@ -50,6 +52,7 @@
     let settings = structuredClone(DEFAULT_SETTINGS);
     let isSyncingFromRemote = false;
     let lastKnownStatus = '';
+    let lastLoggedPhoneState = '';
     let wasOnCall = false;
     let lastBroadcastTimestamp = 0;
 
@@ -61,6 +64,23 @@
             isPhoneTab: Boolean(phoneKw && href.includes(phoneKw)),
             isD365Tab: Boolean(d365Kw && href.includes(d365Kw))
         };
+    }
+
+    function sendPhoneStateLog(state, trigger = 'phone_state_changed') {
+        if (!settings.logEnabled || !state || state === lastLoggedPhoneState) return;
+        const previousState = lastLoggedPhoneState || null;
+        lastLoggedPhoneState = state;
+
+        chrome.runtime.sendMessage({
+            type: 'LOG_PHONE_STATE',
+            payload: {
+                state: state,
+                previousState: previousState,
+                trigger: trigger,
+                source: 'genesys-wwe',
+                timestamp: new Date().toISOString()
+            }
+        });
     }
 
     function broadcastState(payload) {
@@ -116,6 +136,7 @@
                     const itemText = readStatusFromElement(labelEl) || readStatusFromElement(el);
                     if (itemText === targetStatusText) {
                         el.click();
+                        sendPhoneStateLog(targetStatusText === 'Log Off' ? 'Logged Off' : targetStatusText, 'synced_from_chat');
                         break;
                     }
                 }
@@ -137,6 +158,10 @@
         const currentStatus = readStatusFromElement(statusEl, isD365Tab);
 
         if (isPhoneTab) {
+            if (currentStatus && currentStatus !== lastLoggedPhoneState) {
+                sendPhoneStateLog(currentStatus, 'phone_state_changed');
+            }
+
             const onCallNow = hasOngoingGenesysCall();
 
             if (onCallNow && !wasOnCall) {
