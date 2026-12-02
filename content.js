@@ -52,7 +52,6 @@
     let settings = structuredClone(DEFAULT_SETTINGS);
     let isSyncingFromRemote = false;
     let lastKnownStatus = '';
-    let lastLoggedPhoneState = '';
     let wasOnCall = false;
     let lastBroadcastTimestamp = 0;
 
@@ -66,27 +65,25 @@
         };
     }
 
-    function sendPhoneStateLog(state, trigger = 'phone_state_changed') {
-        if (!settings.logEnabled || !state || state === lastLoggedPhoneState) return;
-        const previousState = lastLoggedPhoneState || null;
-        lastLoggedPhoneState = state;
+    function broadcastState(payload) {
+        const data = { ...payload, timestamp: Date.now() };
+        lastBroadcastTimestamp = data.timestamp;
+        chrome.storage.local.set({ call_center_sync_state: data });
+    }
 
+    function sendPhoneStateLog(state, previousState, trigger) {
+        if (!settings.logEnabled || !settings.logUrl) return;
         chrome.runtime.sendMessage({
             type: 'LOG_PHONE_STATE',
+            url: settings.logUrl,
             payload: {
                 state: state,
-                previousState: previousState,
+                previousState: previousState || null,
                 trigger: trigger,
                 source: 'genesys-wwe',
                 timestamp: new Date().toISOString()
             }
         });
-    }
-
-    function broadcastState(payload) {
-        const data = { ...payload, timestamp: Date.now() };
-        lastBroadcastTimestamp = data.timestamp;
-        chrome.storage.local.set({ call_center_sync_state: data });
     }
 
     function readStatusFromElement(el, isD365 = false) {
@@ -106,7 +103,13 @@
     }
 
     function hasOngoingGenesysCall() {
-        const voiceIcons = document.querySelectorAll('.wwe-interaction-bar-label .wwe-media.wwe-sprite-voice');
+        const voiceIcons = document.querySelectorAll(
+            '.wwe-interaction-bar-label .wwe-media.wwe-sprite-voice, ' +
+            '.wwe-interaction-bar-label .wwe-media.wwe-sprite-iw-active-circle-phone-conf, ' +
+            '.wwe-interaction-bar-label .wwe-sprite-iw-active-circle-phone-conf, ' +
+            '.wwe-interaction-bar-label .wwe-media.wwe-sprite-iw-active-circle-phone-susp, ' +
+            '.wwe-interaction-bar-label .wwe-sprite-iw-active-circle-phone-susp'
+        );
         for (const icon of voiceIcons) {
             const label = (icon.getAttribute('title') || icon.getAttribute('aria-label') || '').toLowerCase();
             if (DOM_CONFIG.activeCallStates.some(state => label.includes(`state: ${state}`))) {
@@ -120,6 +123,7 @@
         const menuBtn = document.querySelector(menuBtnSelector);
         if (!menuBtn || !targetStatusText) return;
 
+        const prevStatus = lastKnownStatus;
         lastKnownStatus = targetStatusText === 'Log Off' ? 'Logged Off' : targetStatusText;
         isSyncingFromRemote = true;
         menuBtn.click();
@@ -136,7 +140,7 @@
                     const itemText = readStatusFromElement(labelEl) || readStatusFromElement(el);
                     if (itemText === targetStatusText) {
                         el.click();
-                        sendPhoneStateLog(targetStatusText === 'Log Off' ? 'Logged Off' : targetStatusText, 'synced_from_chat');
+                        sendPhoneStateLog(lastKnownStatus, prevStatus, 'synced_from_chat');
                         break;
                     }
                 }
@@ -158,22 +162,23 @@
         const currentStatus = readStatusFromElement(statusEl, isD365Tab);
 
         if (isPhoneTab) {
-            if (currentStatus && currentStatus !== lastLoggedPhoneState) {
-                sendPhoneStateLog(currentStatus, 'phone_state_changed');
-            }
-
             const onCallNow = hasOngoingGenesysCall();
 
             if (onCallNow && !wasOnCall) {
                 wasOnCall = true;
+                const prevStatus = lastKnownStatus || currentStatus;
                 lastKnownStatus = currentStatus;
+                const callStateLabel = settings.ongoingCallD365Status || 'In a Call/Remote';
+                sendPhoneStateLog(callStateLabel, prevStatus, 'call_started');
                 broadcastState({ source: 'PHONE_CALL', status: 'ON_CALL' });
                 return;
             }
 
             if (!onCallNow && wasOnCall) {
                 wasOnCall = false;
+                const callStateLabel = settings.ongoingCallD365Status || 'In a Call/Remote';
                 lastKnownStatus = currentStatus;
+                sendPhoneStateLog(currentStatus, callStateLabel, 'call_ended');
                 if (Object.prototype.hasOwnProperty.call(settings.phoneToD365, currentStatus)) {
                     broadcastState({ source: 'PHONE', status: currentStatus });
                 }
@@ -187,10 +192,14 @@
         }
 
         if (currentStatus && currentStatus !== lastKnownStatus) {
+            const prevStatus = lastKnownStatus;
             lastKnownStatus = currentStatus;
             if (!isSyncingFromRemote) {
                 const source = isPhoneTab ? 'PHONE' : 'D365';
                 const activeMap = isPhoneTab ? settings.phoneToD365 : settings.d365ToPhone;
+                if (isPhoneTab) {
+                    sendPhoneStateLog(currentStatus, prevStatus, 'phone_state_changed');
+                }
                 if (Object.prototype.hasOwnProperty.call(activeMap, currentStatus)) {
                     broadcastState({ source: source, status: currentStatus });
                 }

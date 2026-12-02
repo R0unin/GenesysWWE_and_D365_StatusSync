@@ -43,7 +43,7 @@ function updateToolbarIcon(enabled) {
     chrome.action.setIcon({
         path: enabled
             ? { 16: 'icon16.png', 48: 'icon48.png', 128: 'icon128.png' }
-            : { 16: 'icon16_off.png', 48: 'icon48_off.png', 128: 'icon128_off.png' }
+            : { 16: 'icon16_off.png', 48: 'icon48_off.png', 128: 'icon128.png' }
     });
 }
 
@@ -85,15 +85,15 @@ function renderSettings(settings) {
     toggleLabel.textContent = settings.enabled ? 'ON' : 'OFF';
     updateToolbarIcon(Boolean(settings.enabled));
 
+    const logToggle = document.getElementById('logEnabledToggle');
+    const logToggleLabel = document.getElementById('logToggleLabel');
+    logToggle.checked = Boolean(settings.logEnabled);
+    logToggleLabel.textContent = settings.logEnabled ? 'ON' : 'OFF';
+    document.getElementById('logUrl').value = settings.logUrl || 'http://127.0.0.1:8765';
+
     document.getElementById('phoneUrl').value = settings.phoneUrlKeyword || '';
     document.getElementById('d365Url').value = settings.d365UrlKeyword || '';
     document.getElementById('onCallStatus').value = settings.ongoingCallD365Status || '';
-
-    const logEnabledToggle = document.getElementById('logEnabledToggle');
-    const logToggleLabel = document.getElementById('logToggleLabel');
-    logEnabledToggle.checked = Boolean(settings.logEnabled);
-    logToggleLabel.textContent = settings.logEnabled ? 'ON' : 'OFF';
-    document.getElementById('logUrl').value = settings.logUrl || 'http://127.0.0.1:8765';
 
     const p2dList = document.getElementById('phoneToD365List');
     p2dList.innerHTML = '';
@@ -159,7 +159,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const logEnabled = e.target.checked;
         document.getElementById('logToggleLabel').textContent = logEnabled ? 'ON' : 'OFF';
         const updated = collectCurrentForm();
-        chrome.storage.local.set({ sync_settings: updated }, () => showToast(logEnabled ? 'State Log Enabled' : 'State Log Disabled'));
+        chrome.storage.local.set({ sync_settings: updated }, () => showToast(logEnabled ? 'Logging Enabled' : 'Logging Disabled'));
     });
 
     document.getElementById('addPhoneToD365').addEventListener('click', () => {

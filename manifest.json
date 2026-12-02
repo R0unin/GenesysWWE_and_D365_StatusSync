@@ -1,15 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Genesys WWE & Dynamics 365 Auto Status Sync",
-  "version": "3.2",
-  "description": "Automatically syncs presence statuses and live calls between Genesys WWE and Dynamics 365 with configurable mappings and optional HTTP POST logging.",
+  "version": "3.3",
+  "description": "Automatically syncs presence statuses and live calls (including conference and held calls) between Genesys WWE and Dynamics 365 with configurable mappings and HTTP POST logging.",
   "permissions": [
     "storage"
-  ],
-  "host_permissions": [
-    "http://127.0.0.1/*",
-    "http://localhost/*",
-    "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js"
