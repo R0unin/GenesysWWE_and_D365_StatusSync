@@ -46,13 +46,28 @@
         d365StatusSelector: '[data-id="Microsoft.Dyanmics.Service.CIFramework.Presence.NewPresenceControlButton"]',
         phoneMenuBtnSelector: '#wweAgentSwitchStateButton',
         d365MenuBtnSelector: '[data-id="Microsoft.Dyanmics.Service.CIFramework.Presence.NewPresenceControlButton"]',
-        activeCallStates: ['connected', 'established', 'on hold', 'held', 'dialing', 'ringing']
+        activeCallStates: ['connected', 'established', 'on hold', 'held', 'dialing', 'ringing'],
+        voiceIconSelectors: [
+            '.wwe-interaction-bar-label .wwe-media.wwe-sprite-voice',
+            '.wwe-interaction-bar-label .wwe-media.wwe-sprite-voice-dialing',
+            '.wwe-interaction-bar-label .wwe-sprite-voice-dialing',
+            '.wwe-interaction-bar-label .wwe-media.wwe-sprite-voice-ringing',
+            '.wwe-interaction-bar-label .wwe-sprite-voice-ringing',
+            '.wwe-interaction-bar-label .wwe-media.wwe-sprite-iw-active-circle-phone-conf',
+            '.wwe-interaction-bar-label .wwe-sprite-iw-active-circle-phone-conf',
+            '.wwe-interaction-bar-label .wwe-media.wwe-sprite-iw-active-circle-phone-susp',
+            '.wwe-interaction-bar-label .wwe-sprite-iw-active-circle-phone-susp',
+            '.wwe-interaction-toast .wwe-media.wwe-sprite-voice-ringing',
+            '.wwe-interaction-toast .wwe-sprite-voice-ringing'
+        ].join(', ')
     };
 
     let settings = structuredClone(DEFAULT_SETTINGS);
     let isSyncingFromRemote = false;
     let lastKnownStatus = '';
     let wasOnCall = false;
+    let lastActiveCallDetails = null;
+    let postCallWrapDetails = null;
     let lastBroadcastTimestamp = 0;
 
     function getTabRole() {
@@ -71,18 +86,22 @@
         chrome.storage.local.set({ call_center_sync_state: data });
     }
 
-    function sendPhoneStateLog(state, previousState, trigger) {
+    function sendPhoneStateLog(state, previousState, trigger, callDetails = null) {
         if (!settings.logEnabled || !settings.logUrl) return;
+        const payload = {
+            state: state,
+            previousState: previousState || null,
+            trigger: trigger,
+            source: 'genesys-wwe',
+            timestamp: new Date().toISOString()
+        };
+        if (callDetails) {
+            payload.callDetails = callDetails;
+        }
         chrome.runtime.sendMessage({
             type: 'LOG_PHONE_STATE',
             url: settings.logUrl,
-            payload: {
-                state: state,
-                previousState: previousState || null,
-                trigger: trigger,
-                source: 'genesys-wwe',
-                timestamp: new Date().toISOString()
-            }
+            payload: payload
         });
     }
 
@@ -101,24 +120,125 @@
         if (text) return text;
         return (el.getAttribute('title') || el.getAttribute('aria-label') || '').trim();
     }
+    function extractDisposition(container) {
+        if (!container) return null;
 
-    function hasOngoingGenesysCall() {
-        const voiceIcons = document.querySelectorAll(
-            '.wwe-interaction-bar-label .wwe-media.wwe-sprite-voice, ' +
-            '.wwe-interaction-bar-label .wwe-media.wwe-sprite-iw-active-circle-phone-conf, ' +
-            '.wwe-interaction-bar-label .wwe-sprite-iw-active-circle-phone-conf, ' +
-            '.wwe-interaction-bar-label .wwe-media.wwe-sprite-iw-active-circle-phone-susp, ' +
-            '.wwe-interaction-bar-label .wwe-sprite-iw-active-circle-phone-susp'
-        );
-        for (const icon of voiceIcons) {
-            const label = (icon.getAttribute('title') || icon.getAttribute('aria-label') || '').toLowerCase();
-            if (DOM_CONFIG.activeCallStates.some(state => label.includes(`state: ${state}`))) {
-                return true;
-            }
+        const selectedInput = container.querySelector('.disposition-selected-input');
+        if (selectedInput && selectedInput.value && selectedInput.value.trim()) {
+            return selectedInput.value.trim();
         }
-        return false;
+
+        const selectedNode = container.querySelector('.full-disposition-tree [role="treeitem"][aria-selected="true"]');
+        if (selectedNode) {
+            const text = selectedNode.getAttribute('data-text') || selectedNode.textContent || '';
+            if (text.trim()) return text.trim();
+        }
+
+        return null;
     }
 
+    function extractCallDetailsFromContainer(container, mediaIcon = null) {
+        if (!container) return null;
+
+        const partyEl = container.querySelector('.wwe-party, .wwe-parties');
+        const party = partyEl
+            ? (partyEl.getAttribute('title') || partyEl.textContent || '').trim()
+            : '';
+
+        const timeEl = container.querySelector('.wwe-interaction-bar-label .wwe-time');
+        const duration = timeEl ? timeEl.textContent.trim() : '';
+
+        const originEl = container.querySelector('.origin-data-value');
+        const origin = originEl
+            ? (originEl.getAttribute('title') || originEl.textContent || '').trim()
+            : '';
+
+        let callState = '';
+        const iconEl = mediaIcon || container.querySelector(DOM_CONFIG.voiceIconSelectors);
+        if (iconEl) {
+            const rawLabel = (iconEl.getAttribute('title') || iconEl.getAttribute('aria-label') || '').trim();
+            const stateMatch = rawLabel.match(/state:\s*([^,]+)/i);
+            if (stateMatch) {
+                callState = stateMatch[1].trim();
+            } else if (iconEl.classList.contains('wwe-sprite-voice-ringing')) {
+                callState = 'Ringing';
+            } else if (iconEl.classList.contains('wwe-sprite-voice-dialing')) {
+                callState = 'Dialing';
+            } else {
+                callState = rawLabel;
+            }
+        }
+
+        let direction = 'unknown';
+        const originLower = origin.toLowerCase();
+        const stateLower = callState.toLowerCase();
+        if (originLower.startsWith('internal')) {
+            direction = 'internal';
+        } else if (
+            originLower.startsWith('outbound') ||
+            stateLower === 'dialing' ||
+            (iconEl && iconEl.classList.contains('wwe-sprite-voice-dialing'))
+        ) {
+            direction = 'outbound';
+        } else if (
+            originLower.startsWith('inbound') ||
+            stateLower === 'ringing' ||
+            (iconEl && iconEl.classList.contains('wwe-sprite-voice-ringing'))
+        ) {
+            direction = 'inbound';
+        }
+
+        const disposition = extractDisposition(container);
+
+        const caseData = {};
+        const dataRows = container.querySelectorAll('.wwe-data-content tr');
+        dataRows.forEach(row => {
+            const cells = row.querySelectorAll('td');
+            if (cells.length >= 2) {
+                const key = cells[0].textContent.replace(/:$/, '').trim();
+                const val = cells[1].textContent.trim();
+                if (key) caseData[key] = val;
+            }
+        });
+
+        const details = {
+            party: party || null,
+            direction: direction,
+            origin: origin || null,
+            callState: callState || null,
+            duration: duration || null,
+            disposition: disposition || null
+        };
+
+        if (Object.keys(caseData).length > 0) {
+            details.caseData = caseData;
+        }
+
+        return details;
+    }
+
+    function getActiveGenesysCall() {
+        const voiceIcons = document.querySelectorAll(DOM_CONFIG.voiceIconSelectors);
+        for (const icon of voiceIcons) {
+            const label = (icon.getAttribute('title') || icon.getAttribute('aria-label') || '').toLowerCase();
+            const isRingingOrDialingIcon =
+                icon.classList.contains('wwe-sprite-voice-ringing') ||
+                icon.classList.contains('wwe-sprite-voice-dialing');
+
+            if (isRingingOrDialingIcon || DOM_CONFIG.activeCallStates.some(state => label.includes(`state: ${state}`))) {
+                const container =
+                    icon.closest('.wwe-bar-frame') ||
+                    icon.closest('.wwe-interaction-toast') ||
+                    document.querySelector('.wwe-bar-frame.wwe-bar-active') ||
+                    document.querySelector('.wwe-interaction-toast');
+                return {
+                    active: true,
+                    details: extractCallDetailsFromContainer(container, icon)
+                };
+            }
+        }
+        return { active: false, details: null };
+    }
     function changeLocalStatus(menuBtnSelector, targetStatusText, isD365) {
         const menuBtn = document.querySelector(menuBtnSelector);
         if (!menuBtn || !targetStatusText) return;
@@ -162,14 +282,17 @@
         const currentStatus = readStatusFromElement(statusEl, isD365Tab);
 
         if (isPhoneTab) {
-            const onCallNow = hasOngoingGenesysCall();
+            const callStatus = getActiveGenesysCall();
+            const onCallNow = callStatus.active;
 
             if (onCallNow && !wasOnCall) {
                 wasOnCall = true;
+                postCallWrapDetails = null;
+                lastActiveCallDetails = callStatus.details;
                 const prevStatus = lastKnownStatus || currentStatus;
                 lastKnownStatus = currentStatus;
                 const callStateLabel = settings.ongoingCallD365Status || 'In a Call/Remote';
-                sendPhoneStateLog(callStateLabel, prevStatus, 'call_started');
+                sendPhoneStateLog(callStateLabel, prevStatus, 'call_started', callStatus.details);
                 broadcastState({ source: 'PHONE_CALL', status: 'ON_CALL' });
                 return;
             }
@@ -178,7 +301,16 @@
                 wasOnCall = false;
                 const callStateLabel = settings.ongoingCallD365Status || 'In a Call/Remote';
                 lastKnownStatus = currentStatus;
-                sendPhoneStateLog(currentStatus, callStateLabel, 'call_ended');
+
+                const activeFrame = document.querySelector('.wwe-bar-frame.wwe-bar-active') || document.querySelector('.wwe-bar-frame');
+                const endedDetails = extractCallDetailsFromContainer(activeFrame) || lastActiveCallDetails;
+                if (endedDetails && (!endedDetails.callState || endedDetails.callState === 'Ringing' || endedDetails.callState === 'Connected')) {
+                    endedDetails.callState = 'Ended';
+                }
+                lastActiveCallDetails = null;
+                postCallWrapDetails = endedDetails;
+
+                sendPhoneStateLog(currentStatus, callStateLabel, 'call_ended', endedDetails);
                 if (Object.prototype.hasOwnProperty.call(settings.phoneToD365, currentStatus)) {
                     broadcastState({ source: 'PHONE', status: currentStatus });
                 }
@@ -186,8 +318,25 @@
             }
 
             if (onCallNow) {
+                if (callStatus.details) {
+                    lastActiveCallDetails = callStatus.details;
+                }
                 lastKnownStatus = currentStatus;
                 return;
+            }
+
+            if (postCallWrapDetails) {
+                const wrapFrame = document.querySelector('.wwe-bar-frame.wwe-bar-active') || document.querySelector('.wwe-bar-frame');
+                if (wrapFrame) {
+                    const updatedWrap = extractCallDetailsFromContainer(wrapFrame);
+                    if (updatedWrap) {
+                        postCallWrapDetails = {
+                            ...postCallWrapDetails,
+                            ...updatedWrap,
+                            disposition: updatedWrap.disposition || postCallWrapDetails.disposition
+                        };
+                    }
+                }
             }
         }
 
@@ -198,7 +347,11 @@
                 const source = isPhoneTab ? 'PHONE' : 'D365';
                 const activeMap = isPhoneTab ? settings.phoneToD365 : settings.d365ToPhone;
                 if (isPhoneTab) {
-                    sendPhoneStateLog(currentStatus, prevStatus, 'phone_state_changed');
+                    const wrapDetails = prevStatus === 'After Call Work' ? postCallWrapDetails : null;
+                    if (prevStatus === 'After Call Work') {
+                        postCallWrapDetails = null;
+                    }
+                    sendPhoneStateLog(currentStatus, prevStatus, 'phone_state_changed', wrapDetails);
                 }
                 if (Object.prototype.hasOwnProperty.call(activeMap, currentStatus)) {
                     broadcastState({ source: source, status: currentStatus });

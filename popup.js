@@ -1,3 +1,5 @@
+'use strict';
+
 const DEFAULT_SETTINGS = {
     enabled: true,
     phoneUrlKeyword: '10.62.169.187:8080',
@@ -38,152 +40,120 @@ const DEFAULT_SETTINGS = {
     }
 };
 
-function updateToolbarIcon(enabled) {
-    chrome.action.setBadgeText({ text: '' });
-    chrome.action.setIcon({
-        path: enabled
-            ? { 16: 'icon16.png', 48: 'icon48.png', 128: 'icon128.png' }
-            : { 16: 'icon16_off.png', 48: 'icon48_off.png', 128: 'icon128.png' }
-    });
-}
-
-function createMapRow(container, key = '', value = '', keyPlaceholder = 'From', valPlaceholder = 'To') {
+function createMapRow(sourceVal = '', targetVal = '', sourcePlaceholder = 'Source', targetPlaceholder = 'Target') {
     const row = document.createElement('div');
     row.className = 'map-row';
 
-    const keyInput = document.createElement('input');
-    keyInput.type = 'text';
-    keyInput.className = 'map-key';
-    keyInput.value = key;
-    keyInput.placeholder = keyPlaceholder;
+    const srcInput = document.createElement('input');
+    srcInput.type = 'text';
+    srcInput.className = 'map-src';
+    srcInput.value = sourceVal;
+    srcInput.placeholder = sourcePlaceholder;
 
     const arrow = document.createElement('span');
     arrow.className = 'arrow';
-    arrow.textContent = '→';
+    arrow.textContent = '\u2192';
 
-    const valInput = document.createElement('input');
-    valInput.type = 'text';
-    valInput.className = 'map-val';
-    valInput.value = value;
-    valInput.placeholder = valPlaceholder;
+    const tgtInput = document.createElement('input');
+    tgtInput.type = 'text';
+    tgtInput.className = 'map-tgt';
+    tgtInput.value = targetVal;
+    tgtInput.placeholder = targetPlaceholder;
 
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
-    delBtn.className = 'btn-del';
-    delBtn.textContent = '×';
-    delBtn.title = 'Remove row';
+    delBtn.className = 'btn btn-del';
+    delBtn.textContent = '\u00d7';
+    delBtn.title = 'Remove mapping';
     delBtn.addEventListener('click', () => row.remove());
 
-    row.append(keyInput, arrow, valInput, delBtn);
-    container.appendChild(row);
+    row.append(srcInput, arrow, tgtInput, delBtn);
+    return row;
 }
 
-function renderSettings(settings) {
-    const enabledToggle = document.getElementById('enabledToggle');
-    const toggleLabel = document.getElementById('toggleLabel');
-    enabledToggle.checked = Boolean(settings.enabled);
-    toggleLabel.textContent = settings.enabled ? 'ON' : 'OFF';
-    updateToolbarIcon(Boolean(settings.enabled));
+function renderMappings(containerId, mappingObj, srcPh, tgtPh) {
+    const container = document.getElementById(containerId);
+    container.innerHTML = '';
+    Object.entries(mappingObj || {}).forEach(([src, tgt]) => {
+        container.appendChild(createMapRow(src, tgt, srcPh, tgtPh));
+    });
+}
 
-    const logToggle = document.getElementById('logEnabledToggle');
-    const logToggleLabel = document.getElementById('logToggleLabel');
-    logToggle.checked = Boolean(settings.logEnabled);
-    logToggleLabel.textContent = settings.logEnabled ? 'ON' : 'OFF';
-    document.getElementById('logUrl').value = settings.logUrl || 'http://127.0.0.1:8765';
+function readMappings(containerId) {
+    const result = {};
+    document.querySelectorAll(`#${containerId} .map-row`).forEach(row => {
+        const src = row.querySelector('.map-src').value.trim();
+        const tgt = row.querySelector('.map-tgt').value.trim();
+        if (src && tgt) result[src] = tgt;
+    });
+    return result;
+}
+function populateUI(settings) {
+    const enabledEl = document.getElementById('syncEnabled');
+    enabledEl.checked = settings.enabled !== false;
+    document.getElementById('statusText').textContent = enabledEl.checked ? 'Sync ON' : 'Sync PAUSED';
 
     document.getElementById('phoneUrl').value = settings.phoneUrlKeyword || '';
     document.getElementById('d365Url').value = settings.d365UrlKeyword || '';
-    document.getElementById('onCallStatus').value = settings.ongoingCallD365Status || '';
+    document.getElementById('ongoingCallStatus').value = settings.ongoingCallD365Status || '';
+    document.getElementById('logEnabled').checked = Boolean(settings.logEnabled);
+    document.getElementById('logUrl').value = settings.logUrl || 'http://127.0.0.1:8765';
 
-    const p2dList = document.getElementById('phoneToD365List');
-    p2dList.innerHTML = '';
-    Object.entries(settings.phoneToD365 || {}).forEach(([k, v]) => {
-        createMapRow(p2dList, k, v, 'Phone status', 'Chat status');
-    });
-
-    const d2pList = document.getElementById('d365ToPhoneList');
-    d2pList.innerHTML = '';
-    Object.entries(settings.d365ToPhone || {}).forEach(([k, v]) => {
-        createMapRow(d2pList, k, v, 'Chat status', 'Phone status');
-    });
+    renderMappings('phoneToD365List', settings.phoneToD365, 'Genesys Status', 'D365 Status');
+    renderMappings('d365ToPhoneList', settings.d365ToPhone, 'D365 Status', 'Genesys Status');
 }
 
-function readMapFromContainer(containerId) {
-    const map = {};
-    const rows = document.querySelectorAll(`#${containerId} .map-row`);
-    rows.forEach(row => {
-        const k = row.querySelector('.map-key').value.trim();
-        const v = row.querySelector('.map-val').value.trim();
-        if (k && v) map[k] = v;
-    });
-    return map;
+function showToast(msg) {
+    const toast = document.getElementById('toast');
+    toast.textContent = msg;
+    toast.style.opacity = '1';
+    setTimeout(() => { toast.style.opacity = '0'; }, 1800);
 }
 
-function collectCurrentForm() {
-    return {
-        enabled: document.getElementById('enabledToggle').checked,
+document.getElementById('syncEnabled').addEventListener('change', (e) => {
+    document.getElementById('statusText').textContent = e.target.checked ? 'Sync ON' : 'Sync PAUSED';
+});
+
+document.getElementById('addPhoneRow').addEventListener('click', () => {
+    const list = document.getElementById('phoneToD365List');
+    list.appendChild(createMapRow('', '', 'Genesys Status', 'D365 Status'));
+    list.scrollTop = list.scrollHeight;
+});
+
+document.getElementById('addD365Row').addEventListener('click', () => {
+    const list = document.getElementById('d365ToPhoneList');
+    list.appendChild(createMapRow('', '', 'D365 Status', 'Genesys Status'));
+    list.scrollTop = list.scrollHeight;
+});
+
+document.getElementById('saveBtn').addEventListener('click', () => {
+    const updatedSettings = {
+        enabled: document.getElementById('syncEnabled').checked,
         phoneUrlKeyword: document.getElementById('phoneUrl').value.trim(),
         d365UrlKeyword: document.getElementById('d365Url').value.trim(),
-        ongoingCallD365Status: document.getElementById('onCallStatus').value.trim(),
-        logEnabled: document.getElementById('logEnabledToggle').checked,
-        logUrl: document.getElementById('logUrl').value.trim(),
-        phoneToD365: readMapFromContainer('phoneToD365List'),
-        d365ToPhone: readMapFromContainer('d365ToPhoneList')
+        ongoingCallD365Status: document.getElementById('ongoingCallStatus').value.trim(),
+        logEnabled: document.getElementById('logEnabled').checked,
+        logUrl: document.getElementById('logUrl').value.trim() || 'http://127.0.0.1:8765',
+        phoneToD365: readMappings('phoneToD365List'),
+        d365ToPhone: readMappings('d365ToPhoneList')
     };
-}
 
-function showToast(text = 'Saved!') {
-    const toast = document.getElementById('toast');
-    toast.textContent = text;
-    toast.classList.add('show');
-    setTimeout(() => toast.classList.remove('show'), 1600);
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-    chrome.storage.local.get(['sync_settings'], (res) => {
-        const current = res.sync_settings
-            ? { ...structuredClone(DEFAULT_SETTINGS), ...res.sync_settings }
-            : structuredClone(DEFAULT_SETTINGS);
-        renderSettings(current);
+    chrome.storage.local.set({ sync_settings: updatedSettings }, () => {
+        showToast('Saved!');
     });
+});
 
-    document.getElementById('enabledToggle').addEventListener('change', (e) => {
-        const enabled = e.target.checked;
-        document.getElementById('toggleLabel').textContent = enabled ? 'ON' : 'OFF';
-        updateToolbarIcon(enabled);
-        const updated = collectCurrentForm();
-        chrome.storage.local.set({ sync_settings: updated }, () => showToast(enabled ? 'Sync Enabled' : 'Sync Paused'));
+document.getElementById('resetBtn').addEventListener('click', () => {
+    const defaults = structuredClone(DEFAULT_SETTINGS);
+    chrome.storage.local.set({ sync_settings: defaults }, () => {
+        populateUI(defaults);
+        showToast('Defaults restored!');
     });
+});
 
-    document.getElementById('logEnabledToggle').addEventListener('change', (e) => {
-        const logEnabled = e.target.checked;
-        document.getElementById('logToggleLabel').textContent = logEnabled ? 'ON' : 'OFF';
-        const updated = collectCurrentForm();
-        chrome.storage.local.set({ sync_settings: updated }, () => showToast(logEnabled ? 'Logging Enabled' : 'Logging Disabled'));
-    });
-
-    document.getElementById('addPhoneToD365').addEventListener('click', () => {
-        const list = document.getElementById('phoneToD365List');
-        createMapRow(list, '', '', 'Phone status', 'Chat status');
-        list.scrollTop = list.scrollHeight;
-    });
-
-    document.getElementById('addD365ToPhone').addEventListener('click', () => {
-        const list = document.getElementById('d365ToPhoneList');
-        createMapRow(list, '', '', 'Chat status', 'Phone status');
-        list.scrollTop = list.scrollHeight;
-    });
-
-    document.getElementById('saveBtn').addEventListener('click', () => {
-        const updated = collectCurrentForm();
-        chrome.storage.local.set({ sync_settings: updated }, () => showToast('Saved!'));
-    });
-
-    document.getElementById('resetBtn').addEventListener('click', () => {
-        const fresh = structuredClone(DEFAULT_SETTINGS);
-        chrome.storage.local.set({ sync_settings: fresh }, () => {
-            renderSettings(fresh);
-            showToast('Reset to defaults');
-        });
-    });
+chrome.storage.local.get(['sync_settings'], (res) => {
+    const current = res.sync_settings
+        ? { ...structuredClone(DEFAULT_SETTINGS), ...res.sync_settings }
+        : structuredClone(DEFAULT_SETTINGS);
+    populateUI(current);
 });

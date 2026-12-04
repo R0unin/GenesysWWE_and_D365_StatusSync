@@ -1,108 +1,184 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <title>Status Sync Settings</title>
-  <style>
-    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { width: 420px; margin: 0; padding: 14px; background: #f8f9fa; color: #1f2328; font-size: 13px; }
-    .header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #d0d7de; margin-bottom: 12px; }
-    .header h1 { font-size: 15px; margin: 0; font-weight: 600; }
-    .toggle-wrap { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 12px; }
-    .switch { position: relative; display: inline-block; width: 42px; height: 22px; }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider { position: absolute; cursor: pointer; inset: 0; background-color: #afb8c1; transition: .2s; border-radius: 22px; }
-    .slider:before { position: absolute; content: ""; height: 16px; width: 16px; left: 3px; bottom: 3px; background-color: white; transition: .2s; border-radius: 50%; }
-    input:checked + .slider { background-color: #1a7f37; }
-    input:checked + .slider:before { transform: translateX(20px); }
-
-    .section { background: #ffffff; border: 1px solid #d0d7de; border-radius: 6px; padding: 10px; margin-bottom: 10px; }
-    .section-title { font-weight: 600; font-size: 12px; color: #57606a; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
-    .url-grid { display: grid; grid-template-columns: 95px 1fr; gap: 6px 8px; align-items: center; }
-    .url-grid label { font-weight: 500; color: #24292f; }
-    input[type="text"] { width: 100%; padding: 5px 8px; border: 1px solid #d0d7de; border-radius: 4px; font-size: 12px; }
-    input[type="text"]:focus { outline: none; border-color: #0969da; }
-
-    .map-list { max-height: 145px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding-right: 2px; }
-    .map-row { display: grid; grid-template-columns: 1fr 16px 1fr 24px; gap: 5px; align-items: center; }
-    .arrow { text-align: center; color: #57606a; font-weight: bold; }
-    .btn-del { background: transparent; border: 1px solid #d0d7de; color: #cf222e; border-radius: 4px; cursor: pointer; height: 26px; font-weight: bold; }
-    .btn-del:hover { background: #ffebe9; }
-    .btn-add { background: #f6f8fa; border: 1px solid #d0d7de; color: #24292f; border-radius: 4px; padding: 3px 8px; font-size: 11px; cursor: pointer; font-weight: 600; }
-    .btn-add:hover { background: #eaeef2; }
-
-    .footer { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
-    .btn-reset { background: transparent; border: 1px solid #d0d7de; color: #57606a; padding: 6px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; }
-    .btn-reset:hover { background: #eaeef2; }
-    .btn-save { background: #0969da; border: none; color: #ffffff; padding: 6px 14px; border-radius: 5px; cursor: pointer; font-weight: 600; font-size: 12px; }
-    .btn-save:hover { background: #0860ca; }
-    .toast { font-size: 12px; color: #1a7f37; font-weight: 600; opacity: 0; transition: opacity .2s; }
-    .toast.show { opacity: 1; }
-  </style>
+<meta charset="UTF-8">
+<title>Status Sync Settings</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    width: 440px;
+    padding: 14px;
+    margin: 0;
+    background: #f8f9fa;
+    color: #212529;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #dee2e6;
+    margin-bottom: 12px;
+  }
+  .header h3 { margin: 0; font-size: 15px; }
+  .toggle-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .card {
+    background: #fff;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    padding: 10px;
+    margin-bottom: 10px;
+  }
+  .card-title {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: #495057;
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .field-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .field-row:last-child { margin-bottom: 0; }
+  .field-row label { font-size: 12px; width: 130px; flex-shrink: 0; }
+  input[type="text"] {
+    flex: 1;
+    padding: 4px 7px;
+    font-size: 12px;
+    border: 1px solid #ced4da;
+    border-radius: 4px;
+    min-width: 0;
+  }
+  .map-list {
+    max-height: 150px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .map-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 5px;
+  }
+  .map-row span.arrow { color: #6c757d; font-size: 12px; }
+  .btn {
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    padding: 5px 10px;
+    font-weight: 500;
+  }
+  .btn-add { background: #e9ecef; color: #212529; padding: 2px 7px; font-size: 11px; }
+  .btn-add:hover { background: #dee2e6; }
+  .btn-del {
+    background: #fee2e2;
+    color: #b91c1c;
+    padding: 3px 6px;
+    font-weight: bold;
+    flex-shrink: 0;
+  }
+  .btn-del:hover { background: #fecaca; }
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 10px;
+  }
+  .btn-save { background: #0d6efd; color: #fff; font-weight: 600; padding: 7px 16px; }
+  .btn-save:hover { background: #0b5ed7; }
+  .btn-reset { background: transparent; color: #6c757d; text-decoration: underline; padding: 4px; }
+  #toast {
+    font-size: 12px;
+    color: #198754;
+    font-weight: 600;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .hint {
+    font-size: 11px;
+    color: #6c757d;
+    margin-top: 4px;
+  }
+</style>
 </head>
 <body>
-  <div class="header">
-    <h1>Phone &amp; Chat Status Sync</h1>
-    <div class="toggle-wrap">
-      <span id="toggleLabel">ON</span>
-      <label class="switch">
-        <input type="checkbox" id="enabledToggle" checked />
-        <span class="slider"></span>
-      </label>
-    </div>
-  </div>
 
-  <div class="section">
-    <div class="section-title">Target URL Keywords &amp; Live Call</div>
-    <div class="url-grid">
-      <label for="phoneUrl">Phone URL:</label>
-      <input type="text" id="phoneUrl" placeholder="e.g. 10.62.169.187:8080" />
-      <label for="d365Url">Chat URL:</label>
-      <input type="text" id="d365Url" placeholder="e.g. dynamics.com" />
-      <label for="onCallStatus">On-Call Chat:</label>
-      <input type="text" id="onCallStatus" placeholder="e.g. In a Call/Remote" />
-    </div>
-  </div>
+<div class="header">
+  <h3>Genesys &#8644; D365 Sync</h3>
+  <label class="toggle-label">
+    <input type="checkbox" id="syncEnabled">
+    <span id="statusText">Sync ON</span>
+  </label>
+</div>
 
-  <div class="section">
-    <div class="section-title">
-      <span>Phone &rarr; Chat (phoneToD365)</span>
-      <button type="button" class="btn-add" id="addPhoneToD365">+ Add</button>
-    </div>
-    <div class="map-list" id="phoneToD365List"></div>
+<div class="card">
+  <div class="card-title">Tab URL Keywords &amp; Call Override</div>
+  <div class="field-row">
+    <label for="phoneUrl">Phone URL:</label>
+    <input type="text" id="phoneUrl" placeholder="10.62.169.187:8080">
   </div>
-
-  <div class="section">
-    <div class="section-title">
-      <span>Chat &rarr; Phone (d365ToPhone)</span>
-      <button type="button" class="btn-add" id="addD365ToPhone">+ Add</button>
-    </div>
-    <div class="map-list" id="d365ToPhoneList"></div>
+  <div class="field-row">
+    <label for="d365Url">Chat URL:</label>
+    <input type="text" id="d365Url" placeholder="dynamics.com">
   </div>
-
-  <div class="section">
-    <div class="section-title">
-      <span>Phone State Log (HTTP POST)</span>
-      <div class="toggle-wrap">
-        <span id="logToggleLabel">OFF</span>
-        <label class="switch">
-          <input type="checkbox" id="logEnabledToggle" />
-          <span class="slider"></span>
-        </label>
-      </div>
-    </div>
-    <div class="url-grid">
-      <label for="logUrl">Log POST URL:</label>
-      <input type="text" id="logUrl" placeholder="http://127.0.0.1:8765" />
-    </div>
+  <div class="field-row">
+    <label for="ongoingCallStatus">Active Call Status:</label>
+    <input type="text" id="ongoingCallStatus" placeholder="In a Call/Remote">
   </div>
+</div>
 
-  <div class="footer">
-    <button type="button" class="btn-reset" id="resetBtn">Reset Defaults</button>
-    <span class="toast" id="toast">Saved!</span>
-    <button type="button" class="btn-save" id="saveBtn">Save Changes</button>
+<div class="card">
+  <div class="card-title">
+    <span>Phone &rarr; Chat</span>
+    <button class="btn btn-add" id="addPhoneRow">+ Add</button>
   </div>
+  <div class="map-list" id="phoneToD365List"></div>
+</div>
 
-  <script src="popup.js"></script>
+<div class="card">
+  <div class="card-title">
+    <span>Chat &rarr; Phone</span>
+    <button class="btn btn-add" id="addD365Row">+ Add</button>
+  </div>
+  <div class="map-list" id="d365ToPhoneList"></div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>Phone State Log (HTTP POST)</span>
+    <label class="toggle-label" style="font-size: 11px; text-transform: none;">
+      <input type="checkbox" id="logEnabled">
+      <span>Enable Log</span>
+    </label>
+  </div>
+  <div class="field-row">
+    <label for="logUrl">Log Endpoint URL:</label>
+    <input type="text" id="logUrl" placeholder="http://127.0.0.1:8765">
+  </div>
+  <div class="hint">Sends JSON POST requests when the Genesys phone status or call state changes.</div>
+</div>
+
+<div class="footer">
+  <button class="btn btn-reset" id="resetBtn">Reset Defaults</button>
+  <span id="toast">Saved!</span>
+  <button class="btn btn-save" id="saveBtn">Save Changes</button>
+</div>
+
+<script src="popup.js"></script>
 </body>
 </html>

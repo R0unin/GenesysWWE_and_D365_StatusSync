@@ -1,50 +1,68 @@
-# Genesys WWE & Dynamics 365 Auto Status Sync (v3.3)
+# Genesys WWE & Dynamics 365 Auto Status Sync (v3.4)
 
-A lightweight Manifest V3 browser extension for **Google Chrome** and **Microsoft Edge** that automatically synchronizes your agent presence status and live voice call states between **Genesys Workspace Web Edition (WWE)** and **Dynamics 365 Omnichannel** across open browser tabs.
+A lightweight Manifest V3 browser extension for **Google Chrome** and **Microsoft Edge** that automatically synchronizes agent presence statuses and active voice calls between **Genesys Workspace Web Edition (WWE)** and **Microsoft Dynamics 365 Omnichannel**, with an optional local HTTP `POST` state and call logger.
 
----
+> ⚠️ **Important — Same Browser & Same Profile Required**
+> Both the **Genesys WWE** tab and the **Dynamics 365** tab **must be open in the same browser and the same browser profile** (for example, two tabs in the same Edge window or two windows using the same Edge profile).
+> Synchronization uses `chrome.storage.local`, which is isolated per browser and per profile—it will **not** sync across different browsers (e.g., Genesys in Edge and D365 in Chrome), separate browser profiles, or an Incognito/InPrivate window paired with a regular window.
 
-> **⚠️ IMPORTANT REQUIREMENTS BEFORE USE**
-> 1. **Update the Phone URL if needed:** By default, the extension looks for `10.62.169.187:8080` as the Genesys Workspace URL. **If your Workspace Web Edition URL is different, click the extension icon in your toolbar and update the `Phone URL` field** (e.g., to your Genesys domain or IP/port) and click **Save Changes**.
-> 2. **Same Browser & Same Profile Required:** Both the **Genesys WWE (Phone)** tab and the **Dynamics 365 (Chat)** tab **must be open in the same web browser and under the same browser profile** (for example, both in Chrome, or both in Edge). Cross-tab synchronization uses `chrome.storage.local`, which is isolated per browser and per user profile—tabs opened in separate browsers (e.g., phone in Chrome and chat in Edge) or separate profiles cannot communicate with each other.
+> 🔔 **Reminder — Verify Your Genesys Workspace URL**
+> By default, the **Phone URL** keyword is set to `10.62.169.187:8080`. If your Genesys Workspace Web Edition uses a different hostname, IP address, or port, click the extension icon in your toolbar, update **Phone URL** to match a unique part of your Workspace URL, and click **Save Changes**.
 
 ---
 
 ## Features
 
-- **Bidirectional Presence Sync:** Changing your status in Genesys WWE updates Dynamics 365, and changing your status in Dynamics 365 updates Genesys WWE.
-- **Live Voice, Conference & Held Call Detection:** Automatically detects active Genesys voice interactions—including standard calls (`.wwe-sprite-voice`), conference calls (`.wwe-sprite-iw-active-circle-phone-conf`), and suspended/held calls (`.wwe-sprite-iw-active-circle-phone-susp`)—and sets Dynamics 365 to **`In a Call/Remote`**. Once the call ends, Dynamics 365 automatically follows your Genesys presence (such as `After Call Work` → `Do not disturb`, then `Ready` → `Available`).
-- **One-Click Toolbar Toggle & Icon Indicator:** Pause or resume syncing anytime from the extension popup. The toolbar icon displays in **full color when ON** and switches to **grayscale when OFF**.
-- **Customizable URLs & Status Mappings:** Edit the target URL keywords, live call status, `phoneToD365` mappings, and `d365ToPhone` mappings directly from the popup UI.
-- **Optional Phone State HTTP POST Log:** Disabled by default. When enabled in the popup, sends a JSON `POST` payload to a configurable local endpoint (default: `http://127.0.0.1:8765`) whenever the Genesys phone state changes or an ongoing call starts/ends.
+- **Bidirectional Presence Sync:** Changing your status in Genesys WWE automatically updates Dynamics 365, and changing your status in Dynamics 365 automatically updates Genesys WWE.
+- **Live Voice Call Override:** Detects active standard, outbound dialing, incoming ringing toast, conference, and held/suspended voice calls on Genesys WWE and automatically sets Dynamics 365 to **`In a Call/Remote`** until the call finishes.
+- **Toolbar Icon State Indicator:** Displays the full-color icon when sync is **ON** and switches to a grayscale icon when sync is **OFF**.
+- **Configurable Popup Settings:** Toggle sync on/off, customize URL keywords, edit or add status mappings, and reset to defaults anytime.
+- **Optional HTTP POST State & Call Log (Disabled by Default):** Optionally sends JSON `POST` events with phone state changes and call details (`party`, `direction`, `origin`, `callState`, `duration`, `disposition`, and `caseData`) to a local endpoint (default: `http://127.0.0.1:8765`).
 
 ---
 
-## Installation Instructions (Chrome & Edge)
+## Folder Contents
 
-1. **Extract the ZIP file:** Unzip `genesys-d365-status-sync.zip` to a permanent folder on your computer (do not delete this folder after loading, as the browser reads the extension directly from it).
-2. **Open the Extensions page:**
-   - **Google Chrome:** Navigate to `chrome://extensions`
-   - **Microsoft Edge:** Navigate to `edge://extensions`
-3. **Enable Developer Mode:**
+- `manifest.json` — Extension manifest (Manifest V3)
+- `background.js` — Service worker for icon state updates & HTTP POST logging
+- `content.js` — DOM watcher & status automation for Genesys WWE and D365
+- `popup.html` — Toolbar settings popup layout
+- `popup.js` — Toolbar settings logic & storage persistence
+- `icon16.png` / `icon48.png` / `icon128.png` — Colored toolbar & extension icons (when sync is ON)
+- `icon16_off.png` / `icon48_off.png` / `icon128_off.png` — Grayscale toolbar & extension icons (when sync is OFF)
+- `README.md` — Documentation & setup guide
+
+---
+
+## Installation (Chrome & Edge)
+
+1. **Extract or Save the Folder**
+   - Place the `genesys-d365-status-sync` folder in a permanent location on your computer (for example, `C:\Extensions\genesys-d365-status-sync`). Do not delete or move this folder after loading it.
+
+2. **Open the Extensions Management Page**
+   - **Google Chrome:** Open a new tab and go to `chrome://extensions`
+   - **Microsoft Edge:** Open a new tab and go to `edge://extensions`
+
+3. **Enable Developer Mode**
    - **Chrome:** Toggle **Developer mode** ON in the top-right corner.
-   - **Edge:** Toggle **Developer mode** ON in the left sidebar (or top-right).
-4. **Load the extension:**
-   - Click **Load unpacked**.
-   - Select the extracted `genesys-d365-status-sync` folder containing `manifest.json`.
-5. **Pin & Configure:**
-   - Click the puzzle-piece Extensions icon in your browser toolbar and **pin** **Genesys WWE & Dynamics 365 Auto Status Sync** for quick access.
-   - Click the extension icon to verify that **Phone URL** matches your Genesys WWE URL and **Chat URL** matches your Dynamics 365 URL. *(If upgrading from an older version, click **Reset Defaults** once to load the latest default mappings.)*
-6. **Refresh open tabs:** Reload any already-open Genesys WWE and Dynamics 365 tabs so the content script attaches cleanly.
+   - **Edge:** Toggle **Developer mode** ON in the left sidebar (or bottom-left).
 
+4. **Load the Extension**
+   - Click **Load unpacked**.
+   - Select the `genesys-d365-status-sync` folder containing `manifest.json`.
+
+5. **Pin to Toolbar & Verify URLs**
+   - Click the **Extensions** (puzzle piece) icon in your browser toolbar and pin **Genesys WWE & Dynamics 365 Auto Status Sync** for quick access.
+   - Open the popup and confirm **Phone URL** matches your Genesys Workspace URL and **Chat URL** matches your Dynamics 365 URL.
 ---
 
 ## Default Status Mappings
 
-### Phone → Chat (`phoneToD365`)
-Ordered to match the Genesys WWE state dropdown menu:
+Mappings are ordered to match the dropdown menus in Genesys WWE and Dynamics 365 Omnichannel.
 
-| Genesys WWE (Phone) | Dynamics 365 (Chat) |
+### Phone → Chat (`phoneToD365`)
+
+| Genesys WWE Status | Dynamics 365 Status |
 | :--- | :--- |
 | `Ready` | `Available` |
 | `Not Ready` | `Break` |
@@ -64,12 +82,10 @@ Ordered to match the Genesys WWE state dropdown menu:
 | `After Call Work` | `Do not disturb` |
 | `Do Not Disturb` | `Do not disturb` |
 | `Logged Off` / `Log Off` | `Offline` |
-| *(Active Voice / Conference / Held Call)* | `In a Call/Remote` |
 
 ### Chat → Phone (`d365ToPhone`)
-Ordered to match the Dynamics 365 presence dropdown menu:
 
-| Dynamics 365 (Chat) | Genesys WWE (Phone) |
+| Dynamics 365 Status | Genesys WWE Status |
 | :--- | :--- |
 | `Available` | `Ready` |
 | `Break` | `Not Ready - Break` |
@@ -82,11 +98,9 @@ Ordered to match the Dynamics 365 presence dropdown menu:
 
 ---
 
-## Optional Phone State HTTP POST Log
+## Optional HTTP POST Log
 
-At the bottom of the extension popup under **Phone State Log (HTTP POST)**:
-- Toggle the switch **ON** (it is **OFF** by default) and set your target endpoint (default: `http://127.0.0.1:8765`).
-- Whenever the Genesys phone state changes or an ongoing call begins/ends, the background service worker sends an HTTP `POST` (`Content-Type: application/json`) with the following payload:
+The **Phone State Log (HTTP POST)** option at the bottom of the popup is **OFF by default**. When enabled, every phone state change or call event sends an `application/json` `POST` request to your configured URL (default `http://127.0.0.1:8765`):
 
 ```json
 {
@@ -94,24 +108,29 @@ At the bottom of the extension popup under **Phone State Log (HTTP POST)**:
   "previousState": "Ready",
   "trigger": "call_started",
   "source": "genesys-wwe",
-  "timestamp": "2026-12-02T11:21:00.000Z"
+  "timestamp": "2026-12-04T13:20:00.000Z",
+  "callDetails": {
+    "party": "Hajime Ikeda (JP EN)",
+    "direction": "internal",
+    "origin": "Internal call to Akira Matsuo (JP, EN)",
+    "callState": "Connected",
+    "duration": "00:32",
+    "disposition": "Technical Support Call"
+  }
 }
 ```
 
-Possible `trigger` values:
-- `"phone_state_changed"` — Manual or automatic Genesys presence change (e.g., `Ready` → `After Call Work`).
-- `"synced_from_chat"` — Phone state changed automatically because Dynamics 365 changed.
-- `"call_started"` — Active voice, conference, or suspended/held call detected (`state` reports your configured `On-Call Chat` value).
-- `"call_ended"` — Active call ended (`state` reports your current Genesys presence).
+- **`trigger` values:** `phone_state_changed`, `synced_from_chat`, `call_started`, `call_ended`
+- **`direction` values:** `inbound`, `outbound`, `internal`, `unknown`
+- **`disposition`:** Captured if selected during the call or during `After Call Work` wrap-up before returning to `Ready`.
 
 ---
 
-## Project Files
+## Troubleshooting
 
-- `manifest.json` — Extension manifest (Manifest V3) and permissions.
-- `background.js` — Service worker managing colored/grayscale icon state and outgoing HTTP `POST` logs.
-- `content.js` — Detects status changes and active voice/conference/held calls on Genesys WWE and Dynamics 365 tabs.
-- `popup.html` & `popup.js` — Toolbar popup UI for toggling sync, editing URLs/mappings, and configuring HTTP logging.
-- `icon16.png`, `icon48.png`, `icon128.png` — Toolbar icons (active / colored).
-- `icon16_off.png`, `icon48_off.png`, `icon128_off.png` — Toolbar icons (paused / grayscale).
-- `README.md` — Setup guide and documentation.
+- **Statuses are not syncing between tabs:**
+  - Verify both tabs are in the **same browser and same profile**.
+  - Check that **Phone URL** and **Chat URL** in the popup match substrings of your open tab URLs.
+  - Refresh both the Genesys WWE and Dynamics 365 tabs after installing or reloading the extension.
+- **After updating the extension, new defaults do not appear:**
+  - Open the extension popup and click **Reset Defaults** once so `chrome.storage.local` updates to the latest defaults.
